@@ -163,23 +163,34 @@ function addRecent(id){recent=[id,...recent.filter(x=>x!==id)].slice(0,30);sset(
 /* ---------- player ---------- */
 let queue=[];
 function stopStream(){if(hls){try{hls.destroy()}catch(e){}hls=null}au.removeAttribute('src');try{au.load()}catch(e){}}
-function play(s,list){if(!s)return;queue=list&&list.length?list:all;cur=s;want=true;stopStream();addRecent(s.id);sset('last',s);
+/* keep the stream alive: radio streams drop now and then (weak signal, server hiccups) */
+let tries=0,retryT=null,lastT=-1,stuck=0,okSince=0;
+function connect(s,bust){stopStream();const url=bust&&!s.hls?s.url+(s.url.includes('?')?'&':'?')+'_r='+Date.now():s.url;
+  if(s.hls&&window.Hls&&Hls.isSupported()){hls=new Hls({lowLatencyMode:false,manifestLoadingMaxRetry:6,levelLoadingMaxRetry:6,fragLoadingMaxRetry:6});hls.loadSource(url);hls.attachMedia(au);hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)dropped()})}
+  else au.src=url;
+  lastT=-1;stuck=0;au.play().catch(()=>{})}
+function dropped(){if(!want||!cur)return;clearTimeout(retryT);
+  if(tries>=6){tries=0;failed();return}
+  const wait=[1500,3000,5000,10000,20000,30000][tries++];$('pInfo').textContent='Sinal perdido – a religar…';
+  retryT=setTimeout(()=>{if(want&&cur)connect(cur,true)},wait)}
+setInterval(()=>{if(!want||!cur||au.paused)return;const t=au.currentTime;if(t===lastT){if(++stuck>=4)dropped()}else{stuck=0;lastT=t;if(okSince&&Date.now()-okSince>20000)tries=0}},3000);
+window.addEventListener('online',()=>{if(want&&cur){tries=0;connect(cur,true)}});
+function play(s,list){if(!s)return;queue=list&&list.length?list:all;cur=s;want=true;tries=0;clearTimeout(retryT);addRecent(s.id);sset('last',s);
   $('pl').classList.add('on');$('pInfo').textContent='A ligar…';updPlayer();
-  if(s.hls&&window.Hls&&Hls.isSupported()){hls=new Hls({lowLatencyMode:false});hls.loadSource(s.url);hls.attachMedia(au);hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)failed()})}
-  else au.src=s.url;
-  au.play().catch(()=>{});render();
+  connect(s,false);render();
   if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:'Rádio Forreta',artwork:s.logo?[{src:s.logo,sizes:'512x512'}]:[{src:'icon-512.png',sizes:'512x512'}]})}}
-function failed(){if(!cur)return;$('pInfo').textContent='Esta rádio não está a emitir agora. Experimenta outra.';native('pause')}
-function toggle(){if(!cur)return;if(au.paused){want=true;if(!au.src&&!hls)play(cur,queue);else au.play().catch(()=>play(cur,queue))}else{want=false;au.pause()}}
+function failed(){if(!cur)return;want=false;clearTimeout(retryT);stopStream();updPlayer();$('pInfo').textContent='Esta rádio não está a emitir agora. Experimenta outra.';native('pause')}
+function toggle(){if(!cur)return;if(au.paused){want=true;tries=0;connect(cur,true)}else{want=false;clearTimeout(retryT);au.pause();stopStream()}}
 function step(d){if(!cur)return;const l=queue.length?queue:all;let i=l.findIndex(s=>s.id===cur.id);i=(i+d+l.length)%l.length;play(l[i],l)}
 function updPlayer(){if(!cur)return;const a=$('pArt');a.style.background=cur.logo?'#fff':tint(cur.name);a.innerHTML=artHTML(cur);$('pName').textContent=cur.name;
   $('pFav').textContent=favs.includes(cur.id)?'★ Favorita':'☆ Favorita';$('pFav').classList.toggle('on',favs.includes(cur.id));
   $('pIco').innerHTML=au.paused?'<path d="M7 4v16l13-8z"/>':'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'}
 function native(st){try{if(FTV&&FTV.state)FTV.state(st,cur?cur.name:'',false)}catch(e){}}
-au.addEventListener('playing',()=>{$('pInfo').textContent='Em direto'+(cur&&cur.tags?' · '+cur.tags.split(',')[0]:'');updPlayer();document.querySelector('.grid')?.classList.remove('paused');native('play')});
-au.addEventListener('pause',()=>{updPlayer();document.querySelector('.grid')?.classList.add('paused');if(cur)$('pInfo').textContent='Em pausa';native(cur?'pause':'stop')});
+au.addEventListener('playing',()=>{okSince=Date.now();if('mediaSession' in navigator)navigator.mediaSession.playbackState='playing';$('pInfo').textContent='Em direto'+(cur&&cur.tags?' · '+cur.tags.split(',')[0]:'');updPlayer();document.querySelector('.grid')?.classList.remove('paused');native('play')});
+au.addEventListener('pause',()=>{okSince=0;if('mediaSession' in navigator)navigator.mediaSession.playbackState=want?'playing':'paused';updPlayer();document.querySelector('.grid')?.classList.add('paused');if(want)return;if(cur)$('pInfo').textContent='Em pausa';native(cur?'pause':'stop')});
 au.addEventListener('waiting',()=>{if(want)$('pInfo').textContent='A carregar…'});
-au.addEventListener('error',()=>{if(!hls&&want)failed()});
+au.addEventListener('error',()=>{if(!hls&&want&&au.getAttribute('src'))dropped()});
+au.addEventListener('ended',()=>{if(want)dropped()});
 $('pPlay').onclick=toggle;$('pNext').onclick=()=>step(1);$('pPrev').onclick=()=>step(-1);
 $('pFav').onclick=()=>cur&&toggleFav(cur.id);
 if('mediaSession' in navigator){try{navigator.mediaSession.setActionHandler('play',toggle);navigator.mediaSession.setActionHandler('pause',toggle);

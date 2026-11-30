@@ -67,6 +67,7 @@ h2{font-size:15px;color:var(--muted);font-weight:700;margin:16px 0 10px;letter-s
 .prow2{display:flex;gap:8px;justify-content:center;margin-top:8px;max-width:900px;margin-inline:auto;flex-wrap:wrap}
 .sm{font-size:13.5px;color:var(--muted);background:var(--card);border-radius:16px;padding:7px 12px;min-height:34px}
 .sm.on{color:#fff;background:#3a1a20}
+.more-btn{display:block;width:100%;margin:16px 0 6px;padding:14px;border-radius:14px;background:var(--card);font-weight:800;font-size:16px;border:2px dashed var(--red)}.hint{color:var(--muted);font-size:14px;text-align:center}
 @media(max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.prow2 .sm{flex:1}}
 @media(prefers-reduced-motion:reduce){.eq i,.spin{animation:none}.st{transition:none}}
 </style>
@@ -106,7 +107,7 @@ const sset=(k,v)=>{try{localStorage.setItem('rf_'+k,JSON.stringify(v))}catch(e){
 const DAY=864e5,au=$('au'),FTV=window.FTV||null;
 
 /* the big names first, in this order */
-const TOP=['rfm','comercial','m80','cidade','antena 1','antena 3','antena 2','renascença|renascenca','tsf','observador','mega hits','smooth','sbsr|super bock','orbital','oxigénio|oxigenio','marginal','amália|amalia','kiss fm','vodafone','best rock','rádio clube|radio clube','rdp madeira|antena 1 madeira','rdp açores|rdp acores|antena 1 açores','rádio sim|radio sim','nova era','festival','jm fm|jornal da madeira','estação|estacao'];
+const TOP=['s[aã]o miguel','rfm','comercial','m80','cidade','antena 1','antena 3','antena 2','renascença|renascenca','tsf','observador','mega hits','smooth','sbsr|super bock','orbital','oxigénio|oxigenio','marginal','amália|amalia','kiss fm','vodafone','best rock','rádio clube|radio clube','rdp madeira|antena 1 madeira','rdp açores|rdp acores|antena 1 açores','rádio sim|radio sim','nova era','festival','jm fm|jornal da madeira','estação|estacao'];
 const CHIPS=[['all','Todas'],['fav','★ Favoritas'],['rec','Recentes'],['news','Notícias'],['music','Música'],['sport','Desporto'],['madeira','Madeira'],['acores','Açores'],['norte','Norte'],['sul','Lisboa e Sul']];
 const RX={news:/news|not[ií]cias|informa|talk|tsf|observador|renascen|antena 1\b/i,music:/pop|rock|hits|dance|music|m[uú]sica|jazz|kizomba|fado|smooth|m80|rfm|comercial|cidade|mega/i,
  sport:/sport|desport|futebol|bola|record/i,madeira:/madeira|funchal|jm fm|jornal da madeira/i,acores:/a[çc]ores|azores|ponta delgada|terceira/i,
@@ -117,16 +118,27 @@ let all=[],view=[],cur=null,hls=null,chip=sget('chip','all'),favs=sget('favs',[]
 /* ---------- stations (radio-browser.info, refreshed every day) ---------- */
 const RB=['https://all.api.radio-browser.info','https://de1.api.radio-browser.info','https://nl1.api.radio-browser.info','https://at1.api.radio-browser.info'];
 function rank(n){n=n.toLowerCase();for(let i=0;i<TOP.length;i++)if(new RegExp(TOP[i]).test(n))return i;return 999}
+const EXTRA_Q=['São Miguel','Sao Miguel'];
+function toItem(st){const url=st.url_resolved||st.url;if(!url||!/^https?:\/\//i.test(url))return null;const name=(st.name||'').replace(/\s+/g,' ').trim();if(!name)return null;
+  return {id:st.stationuuid,name,url,logo:(st.favicon||'').replace(/^http:/,'https:'),tags:[st.tags,st.state].filter(Boolean).join(', '),hls:st.hls==1||/\.m3u8(\?|$)/i.test(url),r:rank(name),c:st.clickcount||0}}
+/* stations found with "search all radios" and saved as favourites */
+let extra=sget('extra',[]),online=[],onlineQ='';
+function withExtra(l){const ids=new Set(l.map(s=>s.id));return l.concat(extra.filter(s=>!ids.has(s.id)))}
+async function searchAll(q){onlineQ=q;online=[];render();
+  for(const h of RB){try{const r=await fetch(h+'/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=60&name='+encodeURIComponent(q));if(!r.ok)continue;
+    const l=(await r.json()).map(toItem).filter(Boolean);l.sort((a,b)=>(b.tags.includes('Portugal')||/PT/.test(b.tags))-(a.tags.includes('Portugal')||/PT/.test(a.tags))||b.c-a.c);
+    const ids=new Set(all.map(s=>s.id));online=l.filter(s=>!ids.has(s.id));if(!online.length)online=[{none:1}];render();return}catch(e){}}
+  online=[{none:1}];render()}
 async function load(force){
-  const c=sget('list',null);
+  const c=sget('list2',null);
   if(!force&&c&&Date.now()-c.t<DAY)return c.items;
   const q='/json/stations/search?countrycode=PT&hidebroken=true&order=clickcount&reverse=true&limit=400';
   for(const h of RB){try{const r=await fetch(h+q);if(!r.ok)continue;const list=await r.json();
+    /* local stations asked for by name (small ones that are not in the top 400) */
+    for(const n of EXTRA_Q){try{const x=await fetch(h+'/json/stations/search?countrycode=PT&name='+encodeURIComponent(n));if(x.ok)list.unshift(...(await x.json()))}catch(e){}}
     const seen={},items=[];
-    list.forEach(st=>{const url=st.url_resolved||st.url;if(!url||!/^https?:\/\//i.test(url))return;
-      const name=(st.name||'').replace(/\s+/g,' ').trim(),k=name.toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');if(!k||seen[k])return;seen[k]=1;
-      items.push({id:st.stationuuid,name,url,logo:(st.favicon||'').replace(/^http:/,'https:'),tags:[st.tags,st.state].filter(Boolean).join(', '),hls:st.hls==1||/\.m3u8(\?|$)/i.test(url),r:rank(name),c:st.clickcount||0})});
-    items.sort((a,b)=>a.r-b.r||b.c-a.c);sset('list',{t:Date.now(),items});return items}catch(e){}}
+    list.forEach(st=>{const it=toItem(st);if(!it)return;const k=it.name.toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');if(!k||seen[k])return;seen[k]=1;items.push(it)});
+    items.sort((a,b)=>a.r-b.r||b.c-a.c);sset('list2',{t:Date.now(),items});return items}catch(e){}}
   if(c)return c.items;throw new Error('offline')}
 
 /* ---------- drawing ---------- */
@@ -137,7 +149,7 @@ function artHTML(s){return s.logo?`<img src="${esc(s.logo)}" alt="" loading="laz
 function chipsHTML(){$('chips').innerHTML=CHIPS.map(([k,l])=>`<button class="chip${chip===k?' on':''}" data-c="${k}">${l}</button>`).join('')}
 function filter(){
   const q=$('q').value.trim().toLowerCase();let l=all;
-  if(q)l=all.filter(s=>(s.name+' '+s.tags).toLowerCase().includes(q));
+  if(q)l=all.filter(s=>(s.name+' '+s.tags).toLowerCase().includes(q)).concat(onlineQ===q?online.filter(s=>!s.none):[]);
   else if(chip==='fav')l=favs.map(id=>all.find(s=>s.id===id)).filter(Boolean);
   else if(chip==='rec')l=recent.map(id=>all.find(s=>s.id===id)).filter(Boolean);
   else if(RX[chip])l=all.filter(s=>RX[chip].test(s.name+' '+s.tags));
@@ -149,15 +161,16 @@ function render(){
     <div class="art" style="background:${s.logo?'#fff':tint(s.name)}">${artHTML(s)}<span class="eq"><i></i><i></i><i></i></span></div>
     <span class="fav${favs.includes(s.id)?' on':''}" data-f="${esc(s.id)}" role="button" aria-label="Favorita">${favs.includes(s.id)?'★':'☆'}</span>
     <div><div class="nm">${esc(s.name)}</div><div class="tg">${esc(s.tags||'Rádio')}</div></div></button>`).join('')}</div>`
-    :`<div class="empty">${chip==='fav'&&!q?'Ainda não tens favoritas. Toca na ☆ de uma rádio para a guardar aqui.':chip==='rec'&&!q?'As rádios que ouvires aparecem aqui.':'Nenhuma rádio encontrada.'}</div>`)}
+    :`<div class="empty">${chip==='fav'&&!q?'Ainda não tens favoritas. Toca na ☆ de uma rádio para a guardar aqui.':chip==='rec'&&!q?'As rádios que ouvires aparecem aqui.':'Nenhuma rádio encontrada na lista.'}</div>`)
+   +(q?(onlineQ!==q.toLowerCase()?`<button class="more-btn" data-all>🔎 Procurar «${esc(q)}» em todas as rádios</button>`:!online.length?'<div class="empty"><div class="spin"></div>A procurar…</div>':online[0].none?'<div class="empty">Não encontrei mais rádios com esse nome.</div>':'<p class="hint">Toca na ☆ para guardar uma rádio nova nas Favoritas.</p>'):'')}
 $('chips').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;chip=b.dataset.c;sset('chip',chip);$('q').value='';$('q').classList.remove('on');chipsHTML();render();window.scrollTo(0,0)});
 $('sBtn').onclick=()=>{const q=$('q');q.classList.toggle('on');if(q.classList.contains('on'))q.focus();else{q.value='';render()}};
 $('q').addEventListener('input',render);
-$('main').addEventListener('click',e=>{const f=e.target.closest('[data-f]');if(f){e.stopPropagation();toggleFav(f.dataset.f);return}
+$('main').addEventListener('click',e=>{if(e.target.closest('[data-all]')){searchAll($('q').value.trim().toLowerCase());return}const f=e.target.closest('[data-f]');if(f){e.stopPropagation();toggleFav(f.dataset.f);return}
   const b=e.target.closest('.st');if(b)play(view[+b.dataset.i],view)});
 
 /* ---------- favourites & recents ---------- */
-function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[id,...favs];sset('favs',favs);render();updPlayer()}
+function toggleFav(id){if(!all.some(s=>s.id===id)){const st=view.find(s=>s.id===id);if(st){all.push(st);extra=[...extra.filter(x=>x.id!==id),st];sset('extra',extra)}}favs=favs.includes(id)?favs.filter(x=>x!==id):[id,...favs];sset('favs',favs);render();updPlayer()}
 function addRecent(id){recent=[id,...recent.filter(x=>x!==id)].slice(0,30);sset('recent',recent)}
 
 /* ---------- player ---------- */
@@ -213,8 +226,8 @@ if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.ser
 /* ---------- start ---------- */
 chipsHTML();
 const last=sget('last',null);if(last){cur=last;queue=[];$('pl').classList.add('on');$('pInfo').textContent='Toca ▶ para ouvir';updPlayer()}
-load(false).then(l=>{all=l;if(cur){const f=all.find(s=>s.id===cur.id);if(f)cur=f}render();
-  if(Date.now()-(sget('list',{t:0}).t)>DAY/2)load(true).then(n=>{all=n;render()}).catch(()=>{})})
+load(false).then(l=>{all=withExtra(l);if(cur){const f=all.find(s=>s.id===cur.id);if(f)cur=f}render();
+  if(Date.now()-(sget('list2',{t:0}).t)>DAY/2)load(true).then(n=>{all=withExtra(n);render()}).catch(()=>{})})
   .catch(()=>{$('main').innerHTML='<div class="empty">Não consegui carregar as rádios. Verifica a internet e volta a abrir.</div>'});
 }
 </script>

@@ -118,19 +118,24 @@ let all=[],view=[],cur=null,hls=null,chip=sget('chip','all'),favs=sget('favs',[]
 /* ---------- stations (radio-browser.info, refreshed every day) ---------- */
 const RB=['https://all.api.radio-browser.info','https://de1.api.radio-browser.info','https://nl1.api.radio-browser.info','https://at1.api.radio-browser.info'];
 function rank(n){n=n.toLowerCase();for(let i=0;i<TOP.length;i++)if(new RegExp(TOP[i]).test(n))return i;return 999}
-const EXTRA_Q=['São Miguel','Sao Miguel'];
+const EXTRA_Q=['São Miguel','Sao Miguel','S. Miguel','Miguel'];
 function toItem(st){const url=st.url_resolved||st.url;if(!url||!/^https?:\/\//i.test(url))return null;const name=(st.name||'').replace(/\s+/g,' ').trim();if(!name)return null;
   return {id:st.stationuuid,name,url,logo:(st.favicon||'').replace(/^http:/,'https:'),tags:[st.tags,st.state].filter(Boolean).join(', '),hls:st.hls==1||/\.m3u8(\?|$)/i.test(url),r:rank(name),c:st.clickcount||0}}
 /* stations found with "search all radios" and saved as favourites */
 let extra=sget('extra',[]),online=[],onlineQ='';
 function withExtra(l){const ids=new Set(l.map(s=>s.id));return l.concat(extra.filter(s=>!ids.has(s.id)))}
 async function searchAll(q){onlineQ=q;online=[];render();
-  for(const h of RB){try{const r=await fetch(h+'/json/stations/search?hidebroken=true&order=clickcount&reverse=true&limit=60&name='+encodeURIComponent(q));if(!r.ok)continue;
-    const l=(await r.json()).map(toItem).filter(Boolean);l.sort((a,b)=>(b.tags.includes('Portugal')||/PT/.test(b.tags))-(a.tags.includes('Portugal')||/PT/.test(a.tags))||b.c-a.c);
+  /* the radio database is picky with accents: try the words with and without them */
+  const base=fold(q),accented=base.replace(/\bsao\b/g,'são').replace(/\bjoao\b/g,'joão').replace(/\bconceicao\b/g,'conceição'),words=base.split(' ').filter(w=>w.length>3).sort((a,b)=>b.length-a.length);
+  const terms=[...new Set([q,base,accented,words[0]].filter(Boolean))];
+  for(const h of RB){try{let got=[];
+    for(const t of terms){const r=await fetch(h+'/json/stations/search?order=clickcount&reverse=true&limit=80&name='+encodeURIComponent(t));if(r.ok)got=got.concat(await r.json())}
+    const seen=new Set();let l=got.map(toItem).filter(s=>s&&!seen.has(s.id)&&seen.add(s.id));
+    const bw=base.split(' ').filter(w=>w.length>2);l=l.filter(s=>bw.every(w=>fold(s.name).includes(w))||l.length<6);l.sort((a,b)=>(b.tags.includes('Portugal')||/PT/.test(b.tags))-(a.tags.includes('Portugal')||/PT/.test(a.tags))||b.c-a.c);
     const ids=new Set(all.map(s=>s.id));online=l.filter(s=>!ids.has(s.id));if(!online.length)online=[{none:1}];render();return}catch(e){}}
   online=[{none:1}];render()}
 async function load(force){
-  const c=sget('list2',null);
+  const c=sget('list3',null);
   if(!force&&c&&Date.now()-c.t<DAY)return c.items;
   const q='/json/stations/search?countrycode=PT&hidebroken=true&order=clickcount&reverse=true&limit=400';
   for(const h of RB){try{const r=await fetch(h+q);if(!r.ok)continue;const list=await r.json();
@@ -138,7 +143,7 @@ async function load(force){
     for(const n of EXTRA_Q){try{const x=await fetch(h+'/json/stations/search?countrycode=PT&name='+encodeURIComponent(n));if(x.ok)list.unshift(...(await x.json()))}catch(e){}}
     const seen={},items=[];
     list.forEach(st=>{const it=toItem(st);if(!it)return;const k=it.name.toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');if(!k||seen[k])return;seen[k]=1;items.push(it)});
-    items.sort((a,b)=>a.r-b.r||b.c-a.c);sset('list2',{t:Date.now(),items});return items}catch(e){}}
+    items.sort((a,b)=>a.r-b.r||b.c-a.c);sset('list3',{t:Date.now(),items});return items}catch(e){}}
   if(c)return c.items;throw new Error('offline')}
 
 /* ---------- drawing ---------- */
@@ -147,9 +152,10 @@ function tint(n){let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))>>>0;return 
 function initials(n){return n.replace(/^r[áa]dio\s+/i,'').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()}
 function artHTML(s){return s.logo?`<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.style.background='${tint(s.name)}';this.parentNode.textContent='${esc(initials(s.name)).replace(/'/g,'')}'">`:esc(initials(s.name))}
 function chipsHTML(){$('chips').innerHTML=CHIPS.map(([k,l])=>`<button class="chip${chip===k?' on':''}" data-c="${k}">${l}</button>`).join('')}
+const fold=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\br[aá]dio\b/g,'').replace(/\s+/g,' ').trim();
 function filter(){
   const q=$('q').value.trim().toLowerCase();let l=all;
-  if(q)l=all.filter(s=>(s.name+' '+s.tags).toLowerCase().includes(q)).concat(onlineQ===q?online.filter(s=>!s.none):[]);
+  if(q)l=all.filter(s=>fold(s.name+' '+s.tags).includes(fold(q))).concat(onlineQ===q?online.filter(s=>!s.none):[]);
   else if(chip==='fav')l=favs.map(id=>all.find(s=>s.id===id)).filter(Boolean);
   else if(chip==='rec')l=recent.map(id=>all.find(s=>s.id===id)).filter(Boolean);
   else if(RX[chip])l=all.filter(s=>RX[chip].test(s.name+' '+s.tags));
@@ -227,7 +233,7 @@ if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.ser
 chipsHTML();
 const last=sget('last',null);if(last){cur=last;queue=[];$('pl').classList.add('on');$('pInfo').textContent='Toca ▶ para ouvir';updPlayer()}
 load(false).then(l=>{all=withExtra(l);if(cur){const f=all.find(s=>s.id===cur.id);if(f)cur=f}render();
-  if(Date.now()-(sget('list2',{t:0}).t)>DAY/2)load(true).then(n=>{all=withExtra(n);render()}).catch(()=>{})})
+  if(Date.now()-(sget('list3',{t:0}).t)>DAY/2)load(true).then(n=>{all=withExtra(n);render()}).catch(()=>{})})
   .catch(()=>{$('main').innerHTML='<div class="empty">Não consegui carregar as rádios. Verifica a internet e volta a abrir.</div>'});
 }
 </script>

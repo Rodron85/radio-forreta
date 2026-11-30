@@ -123,7 +123,9 @@ function toItem(st){const url=st.url_resolved||st.url;if(!url||!/^https?:\/\//i.
   return {id:st.stationuuid,name,url,logo:(st.favicon||'').replace(/^http:/,'https:'),tags:[st.tags,st.state].filter(Boolean).join(', '),hls:st.hls==1||/\.m3u8(\?|$)/i.test(url),r:rank(name),c:st.clickcount||0}}
 /* stations found with "search all radios" and saved as favourites */
 let extra=sget('extra',[]),online=[],onlineQ='';
-function withExtra(l){const ids=new Set(l.map(s=>s.id));return l.concat(extra.filter(s=>!ids.has(s.id)))}
+/* stations added by hand (not in the free radio database) – always first */
+const PINNED=[{id:'pin-saomiguel',name:'Rádio São Miguel 93.4',url:'https://nl.digitalrm.pt:8140/stream',logo:'',tags:'Penela · Castanheira de Pêra, Coimbra',hls:false,r:-1,c:0}];
+function withExtra(l){const ids=new Set(l.map(s=>s.id)),pn=new Set(PINNED.map(s=>s.name.toLowerCase()));return PINNED.concat(l.filter(s=>!pn.has(s.name.toLowerCase())),extra.filter(s=>!ids.has(s.id)))}
 async function searchAll(q){onlineQ=q;online=[];render();
   /* the radio database is picky with accents: try the words with and without them */
   const base=fold(q),accented=base.replace(/\bsao\b/g,'são').replace(/\bjoao\b/g,'joão').replace(/\bconceicao\b/g,'conceição'),words=base.split(' ').filter(w=>w.length>3).sort((a,b)=>b.length-a.length);

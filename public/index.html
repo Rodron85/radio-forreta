@@ -198,6 +198,7 @@ setInterval(()=>{if(sleepAt)updSleep()},30000);
 /* ---------- TV remote: channel up/down ---------- */
 document.addEventListener('keydown',e=>{if(e.key==='PageUp'){step(-1);e.preventDefault()}else if(e.key==='PageDown'){step(1);e.preventDefault()}});
 
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 /* ---------- start ---------- */
 chipsHTML();
 const last=sget('last',null);if(last){cur=last;queue=[];$('pl').classList.add('on');$('pInfo').textContent='Toca ▶ para ouvir';updPlayer()}

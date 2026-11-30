@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rádio Forreta</string>
+    <!-- the address of Rádio Forreta (change it here if it ever moves) -->
+    <string name="app_url">https://radio-forreta.ronnieandrodrigues.workers.dev/</string>
+</resources>

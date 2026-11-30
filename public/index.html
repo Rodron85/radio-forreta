@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#08090b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rádio Forreta">
+<title>Rádio Forreta</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
+<style>
+/* VOICE: a car radio at night – dark, red needle, big easy buttons
+   IDEA: the dial of a radio: stations as big tiles, a "now playing" faceplate at the bottom
+   PICTURE: the station grid with logos, and the glowing player bar
+   COLOUR and TYPE: Forreta family – near-black, red #f0353b, white; system font, heavy weights
+   LAYOUT: top bar with logo + search, chips, grid; fixed player at the bottom */
+:root{--bg:#08090b;--panel:#121418;--card:#1a1d23;--line:#2a2f38;--text:#f5f6f8;--muted:#a3abb7;--red:#f0353b;--pad:max(4vw,14px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:clip}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
+:focus{outline:none}:focus-visible{outline:3px solid #fff;outline-offset:3px;border-radius:10px}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(#08090bf5,#08090be0);backdrop-filter:blur(8px);padding:calc(10px + env(safe-area-inset-top)) var(--pad) 10px}
+.tb{display:flex;align-items:center;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;flex:1}
+.brand img{width:42px;height:42px;border-radius:10px}
+.brand b{font-size:22px;font-weight:900;letter-spacing:-.3px;line-height:1}.brand b i{color:var(--red);font-style:normal}
+.ib{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--card)}
+.ib svg{width:22px;height:22px}
+#q{display:none;width:100%;margin-top:10px;background:var(--card);border:2px solid var(--line);border-radius:12px;color:var(--text);padding:12px 14px;font-size:16px}
+#q.on{display:block}#q:focus{border-color:var(--red)}
+.chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:10px 0 2px}
+.chip{flex:none;padding:9px 16px;border-radius:20px;background:var(--card);font-weight:700;font-size:15px;color:var(--muted);min-height:40px}
+.chip.on{background:var(--red);color:#fff}
+main{padding:6px var(--pad) calc(140px + env(safe-area-inset-bottom))}
+h2{font-size:15px;color:var(--muted);font-weight:700;margin:16px 0 10px;letter-spacing:.2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.st{position:relative;background:var(--card);border-radius:16px;padding:12px;text-align:left;display:flex;flex-direction:column;gap:10px;border:2px solid transparent;transition:transform .15s}
+.st:active{transform:scale(.97)}
+.st.on{border-color:var(--red);background:#22161a}
+.art{aspect-ratio:1;border-radius:12px;display:grid;place-items:center;overflow:hidden;font-weight:900;font-size:34px;color:#fff;position:relative}
+.art img{width:100%;height:100%;object-fit:contain;background:#fff}
+.st .nm{font-weight:800;font-size:15px;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st .tg{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fav{position:absolute;top:16px;right:16px;width:34px;height:34px;border-radius:50%;background:#000a;display:grid;place-items:center;font-size:18px;color:#fff;z-index:1}
+.fav.on{color:#ffd166}
+.eq{position:absolute;left:8px;bottom:8px;display:none;gap:3px;align-items:flex-end;height:18px;background:#000b;padding:3px 5px;border-radius:6px}
+.st.on .eq{display:flex}.eq i{width:3px;background:var(--red);border-radius:2px;animation:eq 1s infinite ease-in-out}
+.eq i:nth-child(2){animation-delay:-.3s}.eq i:nth-child(3){animation-delay:-.6s}
+.paused .eq i{animation-play-state:paused}
+@keyframes eq{0%,100%{height:4px}50%{height:14px}}
+.empty{color:var(--muted);text-align:center;padding:40px 10px}
+.spin{width:34px;height:34px;border:4px solid var(--line);border-top-color:var(--red);border-radius:50%;margin:0 auto 12px;animation:sp 1s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
+/* player */
+#pl{position:fixed;left:0;right:0;bottom:0;z-index:6;background:linear-gradient(180deg,#1a1114,#0d0d10);border-top:2px solid var(--red);padding:10px var(--pad) calc(10px + env(safe-area-inset-bottom));display:none;box-shadow:0 -10px 30px #000a}
+#pl.on{display:block}
+.pr{display:flex;align-items:center;gap:12px;max-width:900px;margin:0 auto}
+#pArt{width:56px;height:56px;border-radius:10px;flex:none;font-size:24px}
+.pt{flex:1}.pt b{display:block;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pt span{font-size:13px;color:var(--muted);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb{width:46px;height:46px;border-radius:50%;display:grid;place-items:center}.pb svg{width:24px;height:24px}
+#pPlay{width:58px;height:58px;background:var(--red);color:#fff;box-shadow:0 0 18px #f0353b66}#pPlay svg{width:28px;height:28px}
+.prow2{display:flex;gap:8px;justify-content:center;margin-top:8px;max-width:900px;margin-inline:auto;flex-wrap:wrap}
+.sm{font-size:13.5px;color:var(--muted);background:var(--card);border-radius:16px;padding:7px 12px;min-height:34px}
+.sm.on{color:#fff;background:#3a1a20}
+@media(max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.prow2 .sm{flex:1}}
+@media(prefers-reduced-motion:reduce){.eq i,.spin{animation:none}.st{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="tb">
+    <div class="brand"><img src="icon-192.png" alt=""><b>Rádio <i>Forreta</i></b></div>
+    <button class="ib" id="sBtn" aria-label="Procurar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+  </div>
+  <input id="q" type="search" placeholder="Procurar rádio (ex.: Comercial, M80, TSF)…" autocomplete="off">
+  <div class="chips" id="chips"></div>
+</header>
+<main id="main"><div class="empty"><div class="spin"></div>A sintonizar as rádios…</div></main>
+
+<div id="pl">
+  <div class="pr">
+    <div class="art" id="pArt"></div>
+    <div class="pt"><b id="pName">—</b><span id="pInfo">Rádio Forreta</span></div>
+    <button class="pb" id="pPrev" aria-label="Rádio anterior"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
+    <button class="pb" id="pPlay" aria-label="Tocar ou pausa"><svg viewBox="0 0 24 24" fill="currentColor" id="pIco"><path d="M7 4v16l13-8z"/></svg></button>
+    <button class="pb" id="pNext" aria-label="Rádio seguinte"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg></button>
+  </div>
+  <div class="prow2">
+    <button class="sm" id="pFav">☆ Favorita</button>
+    <button class="sm" id="pSleep">⏾ Desligar: não</button>
+  </div>
+</div>
+<audio id="au" preload="none" playsinline></audio>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const sget=(k,d)=>{try{const v=localStorage.getItem('rf_'+k);return v?JSON.parse(v):d}catch(e){return d}};
+const sset=(k,v)=>{try{localStorage.setItem('rf_'+k,JSON.stringify(v))}catch(e){}};
+const DAY=864e5,au=$('au'),FTV=window.FTV||null;
+
+/* the big names first, in this order */
+const TOP=['rfm','comercial','m80','cidade','antena 1','antena 3','antena 2','renascença|renascenca','tsf','observador','mega hits','smooth','sbsr|super bock','orbital','oxigénio|oxigenio','marginal','amália|amalia','kiss fm','vodafone','best rock','rádio clube|radio clube','rdp madeira|antena 1 madeira','rdp açores|rdp acores|antena 1 açores','rádio sim|radio sim','nova era','festival','jm fm|jornal da madeira','estação|estacao'];
+const CHIPS=[['all','Todas'],['fav','★ Favoritas'],['rec','Recentes'],['news','Notícias'],['music','Música'],['sport','Desporto'],['madeira','Madeira'],['acores','Açores'],['norte','Norte'],['sul','Lisboa e Sul']];
+const RX={news:/news|not[ií]cias|informa|talk|tsf|observador|renascen|antena 1\b/i,music:/pop|rock|hits|dance|music|m[uú]sica|jazz|kizomba|fado|smooth|m80|rfm|comercial|cidade|mega/i,
+ sport:/sport|desport|futebol|bola|record/i,madeira:/madeira|funchal|jm fm|jornal da madeira/i,acores:/a[çc]ores|azores|ponta delgada|terceira/i,
+ norte:/porto|braga|norte|minho|guimar|viana|vila real|bragan|aveiro|viseu/i,sul:/lisboa|lisbon|algarve|faro|set[uú]bal|alentejo|[ée]vora|beja|santar/i};
+
+let all=[],view=[],cur=null,hls=null,chip=sget('chip','all'),favs=sget('favs',[]),recent=sget('recent',[]),sleepAt=0,sleepT=null,want=false;
+
+/* ---------- stations (radio-browser.info, refreshed every day) ---------- */
+const RB=['https://all.api.radio-browser.info','https://de1.api.radio-browser.info','https://nl1.api.radio-browser.info','https://at1.api.radio-browser.info'];
+function rank(n){n=n.toLowerCase();for(let i=0;i<TOP.length;i++)if(new RegExp(TOP[i]).test(n))return i;return 999}
+async function load(force){
+  const c=sget('list',null);
+  if(!force&&c&&Date.now()-c.t<DAY)return c.items;
+  const q='/json/stations/search?countrycode=PT&hidebroken=true&order=clickcount&reverse=true&limit=400';
+  for(const h of RB){try{const r=await fetch(h+q);if(!r.ok)continue;const list=await r.json();
+    const seen={},items=[];
+    list.forEach(st=>{const url=st.url_resolved||st.url;if(!url||!/^https?:\/\//i.test(url))return;
+      const name=(st.name||'').replace(/\s+/g,' ').trim(),k=name.toLowerCase().replace(/[^a-z0-9à-ÿ]/g,'');if(!k||seen[k])return;seen[k]=1;
+      items.push({id:st.stationuuid,name,url,logo:(st.favicon||'').replace(/^http:/,'https:'),tags:[st.tags,st.state].filter(Boolean).join(', '),hls:st.hls==1||/\.m3u8(\?|$)/i.test(url),r:rank(name),c:st.clickcount||0})});
+    items.sort((a,b)=>a.r-b.r||b.c-a.c);sset('list',{t:Date.now(),items});return items}catch(e){}}
+  if(c)return c.items;throw new Error('offline')}
+
+/* ---------- drawing ---------- */
+const COLORS=['#c1121f','#9d0208','#6a040f','#d00000','#e85d04','#7b2cbf','#3a0ca3','#0077b6','#2d6a4f','#495057'];
+function tint(n){let h=0;for(const ch of n)h=(h*31+ch.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]}
+function initials(n){return n.replace(/^r[áa]dio\s+/i,'').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()}
+function artHTML(s){return s.logo?`<img src="${esc(s.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.style.background='${tint(s.name)}';this.parentNode.textContent='${esc(initials(s.name)).replace(/'/g,'')}'">`:esc(initials(s.name))}
+function chipsHTML(){$('chips').innerHTML=CHIPS.map(([k,l])=>`<button class="chip${chip===k?' on':''}" data-c="${k}">${l}</button>`).join('')}
+function filter(){
+  const q=$('q').value.trim().toLowerCase();let l=all;
+  if(q)l=all.filter(s=>(s.name+' '+s.tags).toLowerCase().includes(q));
+  else if(chip==='fav')l=favs.map(id=>all.find(s=>s.id===id)).filter(Boolean);
+  else if(chip==='rec')l=recent.map(id=>all.find(s=>s.id===id)).filter(Boolean);
+  else if(RX[chip])l=all.filter(s=>RX[chip].test(s.name+' '+s.tags));
+  return l}
+function render(){
+  view=filter();const q=$('q').value.trim();
+  const title=q?`${view.length} resultado${view.length===1?'':'s'}`:chip==='all'?`${view.length} rádios portuguesas em direto`:CHIPS.find(c=>c[0]===chip)[1];
+  $('main').innerHTML=`<h2>${esc(title)}</h2>`+(view.length?`<div class="grid${au.paused?' paused':''}" id="grid">${view.map((s,i)=>`<button class="st${cur&&cur.id===s.id?' on':''}" data-i="${i}">
+    <div class="art" style="background:${s.logo?'#fff':tint(s.name)}">${artHTML(s)}<span class="eq"><i></i><i></i><i></i></span></div>
+    <span class="fav${favs.includes(s.id)?' on':''}" data-f="${esc(s.id)}" role="button" aria-label="Favorita">${favs.includes(s.id)?'★':'☆'}</span>
+    <div><div class="nm">${esc(s.name)}</div><div class="tg">${esc(s.tags||'Rádio')}</div></div></button>`).join('')}</div>`
+    :`<div class="empty">${chip==='fav'&&!q?'Ainda não tens favoritas. Toca na ☆ de uma rádio para a guardar aqui.':chip==='rec'&&!q?'As rádios que ouvires aparecem aqui.':'Nenhuma rádio encontrada.'}</div>`)}
+$('chips').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(!b)return;chip=b.dataset.c;sset('chip',chip);$('q').value='';$('q').classList.remove('on');chipsHTML();render();window.scrollTo(0,0)});
+$('sBtn').onclick=()=>{const q=$('q');q.classList.toggle('on');if(q.classList.contains('on'))q.focus();else{q.value='';render()}};
+$('q').addEventListener('input',render);
+$('main').addEventListener('click',e=>{const f=e.target.closest('[data-f]');if(f){e.stopPropagation();toggleFav(f.dataset.f);return}
+  const b=e.target.closest('.st');if(b)play(view[+b.dataset.i],view)});
+
+/* ---------- favourites & recents ---------- */
+function toggleFav(id){favs=favs.includes(id)?favs.filter(x=>x!==id):[id,...favs];sset('favs',favs);render();updPlayer()}
+function addRecent(id){recent=[id,...recent.filter(x=>x!==id)].slice(0,30);sset('recent',recent)}
+
+/* ---------- player ---------- */
+let queue=[];
+function stopStream(){if(hls){try{hls.destroy()}catch(e){}hls=null}au.removeAttribute('src');try{au.load()}catch(e){}}
+function play(s,list){if(!s)return;queue=list&&list.length?list:all;cur=s;want=true;stopStream();addRecent(s.id);sset('last',s);
+  $('pl').classList.add('on');$('pInfo').textContent='A ligar…';updPlayer();
+  if(s.hls&&window.Hls&&Hls.isSupported()){hls=new Hls({lowLatencyMode:false});hls.loadSource(s.url);hls.attachMedia(au);hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)failed()})}
+  else au.src=s.url;
+  au.play().catch(()=>{});render();
+  if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:s.name,artist:'Rádio Forreta',artwork:s.logo?[{src:s.logo,sizes:'512x512'}]:[{src:'icon-512.png',sizes:'512x512'}]})}}
+function failed(){if(!cur)return;$('pInfo').textContent='Esta rádio não está a emitir agora. Experimenta outra.';native('pause')}
+function toggle(){if(!cur)return;if(au.paused){want=true;if(!au.src&&!hls)play(cur,queue);else au.play().catch(()=>play(cur,queue))}else{want=false;au.pause()}}
+function step(d){if(!cur)return;const l=queue.length?queue:all;let i=l.findIndex(s=>s.id===cur.id);i=(i+d+l.length)%l.length;play(l[i],l)}
+function updPlayer(){if(!cur)return;const a=$('pArt');a.style.background=cur.logo?'#fff':tint(cur.name);a.innerHTML=artHTML(cur);$('pName').textContent=cur.name;
+  $('pFav').textContent=favs.includes(cur.id)?'★ Favorita':'☆ Favorita';$('pFav').classList.toggle('on',favs.includes(cur.id));
+  $('pIco').innerHTML=au.paused?'<path d="M7 4v16l13-8z"/>':'<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'}
+function native(st){try{if(FTV&&FTV.state)FTV.state(st,cur?cur.name:'',false)}catch(e){}}
+au.addEventListener('playing',()=>{$('pInfo').textContent='Em direto'+(cur&&cur.tags?' · '+cur.tags.split(',')[0]:'');updPlayer();document.querySelector('.grid')?.classList.remove('paused');native('play')});
+au.addEventListener('pause',()=>{updPlayer();document.querySelector('.grid')?.classList.add('paused');if(cur)$('pInfo').textContent='Em pausa';native(cur?'pause':'stop')});
+au.addEventListener('waiting',()=>{if(want)$('pInfo').textContent='A carregar…'});
+au.addEventListener('error',()=>{if(!hls&&want)failed()});
+$('pPlay').onclick=toggle;$('pNext').onclick=()=>step(1);$('pPrev').onclick=()=>step(-1);
+$('pFav').onclick=()=>cur&&toggleFav(cur.id);
+if('mediaSession' in navigator){try{navigator.mediaSession.setActionHandler('play',toggle);navigator.mediaSession.setActionHandler('pause',toggle);
+  navigator.mediaSession.setActionHandler('nexttrack',()=>step(1));navigator.mediaSession.setActionHandler('previoustrack',()=>step(-1))}catch(e){}}
+/* buttons on the lock screen / notification of the Android app */
+window.ftvMedia=cmd=>{if(cmd==='next')step(1);else if(cmd==='prev')step(-1);else if(cmd==='play'){if(au.paused)toggle()}else if(cmd==='pause'){if(!au.paused)toggle()}};
+window.ftvBack=()=>{if($('q').classList.contains('on')){$('q').value='';$('q').classList.remove('on');render();return true}if(chip!=='all'){chip='all';sset('chip',chip);chipsHTML();render();return true}return false};
+
+/* ---------- sleep timer ---------- */
+const SLEEP=[0,15,30,60,90];
+$('pSleep').onclick=()=>{const cur0=sleepAt?Math.round((sleepAt-Date.now())/6e4):0;let i=SLEEP.findIndex(m=>m>cur0);if(i<0)i=0;const m=SLEEP[i];
+  clearTimeout(sleepT);sleepAt=m?Date.now()+m*6e4:0;if(m)sleepT=setTimeout(()=>{want=false;au.pause();sleepAt=0;updSleep()},m*6e4);updSleep()};
+function updSleep(){$('pSleep').textContent=sleepAt?`⏾ Desligar em ${Math.max(1,Math.round((sleepAt-Date.now())/6e4))} min`:'⏾ Desligar: não';$('pSleep').classList.toggle('on',!!sleepAt)}
+setInterval(()=>{if(sleepAt)updSleep()},30000);
+
+/* ---------- TV remote: channel up/down ---------- */
+document.addEventListener('keydown',e=>{if(e.key==='PageUp'){step(-1);e.preventDefault()}else if(e.key==='PageDown'){step(1);e.preventDefault()}});
+
+/* ---------- start ---------- */
+chipsHTML();
+const last=sget('last',null);if(last){cur=last;queue=[];$('pl').classList.add('on');$('pInfo').textContent='Toca ▶ para ouvir';updPlayer()}
+load(false).then(l=>{all=l;if(cur){const f=all.find(s=>s.id===cur.id);if(f)cur=f}render();
+  if(Date.now()-(sget('list',{t:0}).t)>DAY/2)load(true).then(n=>{all=n;render()}).catch(()=>{})})
+  .catch(()=>{$('main').innerHTML='<div class="empty">Não consegui carregar as rádios. Verifica a internet e volta a abrir.</div>'});
+}
+</script>
+</body>
+</html>

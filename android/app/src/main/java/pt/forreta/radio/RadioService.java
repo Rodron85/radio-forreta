@@ -13,6 +13,8 @@ import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.IBinder;
 import android.os.PowerManager;
 
@@ -23,6 +25,30 @@ public class RadioService extends Service {
     private MediaSession session;
     private String title = "Rádio Forreta";
     private boolean playing = true;
+
+    /** The running service (null when stopped), and whether the app still wants it. */
+    static volatile RadioService instance;
+    static volatile boolean wanted = false;
+
+    /** Heartbeat: wakes the page every 15 s so it can reconnect a dropped stream even with the screen off. */
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable tick = new Runnable() { public void run() {
+        MainActivity.media("tick");
+        handler.postDelayed(this, 15000);
+    }};
+
+    @Override public void onCreate() {
+        super.onCreate();
+        instance = this;
+        handler.postDelayed(tick, 15000);
+    }
+
+    /** New station name or play/pause, without starting the service again. */
+    void update(String t, boolean p) {
+        if (t != null && t.length() > 0) title = t;
+        playing = p;
+        try { show(); } catch (Exception e) {}
+    }
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -84,6 +110,7 @@ public class RadioService extends Service {
             playing = intent.getBooleanExtra("playing", true);
         }
         show();
+        if (!wanted) { stopSelf(); return START_NOT_STICKY; }   // the radio was stopped while the service was starting
         if (wake == null) {
             wake = ((PowerManager) getSystemService(Context.POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "radioforreta:media");
             wake.acquire(6 * 3600 * 1000L);
@@ -96,6 +123,8 @@ public class RadioService extends Service {
     }
 
     @Override public void onDestroy() {
+        instance = null;
+        handler.removeCallbacks(tick);
         try { if (session != null) { session.setActive(false); session.release(); } } catch (Exception e) {}
         try { if (wake != null && wake.isHeld()) wake.release(); } catch (Exception e) {}
         try { if (wifi != null && wifi.isHeld()) wifi.release(); } catch (Exception e) {}

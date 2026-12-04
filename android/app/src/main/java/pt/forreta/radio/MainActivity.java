@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -59,11 +60,22 @@ public class MainActivity extends Activity {
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        web = new WebView(this);
-        web.setBackgroundColor(Color.BLACK);
-        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         hideSystemBars();
+        self = this;
+        buildWeb();
+
+        if (savedInstanceState != null) web.restoreState(savedInstanceState);
+        else web.loadUrl(appUrl);
+        web.requestFocus();
+        checkForUpdate();
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void buildWeb() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.BLACK);
+        root.addView(web, 0, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -75,7 +87,6 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         s.setUserAgentString(s.getUserAgentString() + " RadioForreta-Android");
         web.addJavascriptInterface(new NativeBridge(), "FTV");
-        self = this;
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
 
@@ -93,6 +104,19 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, int code, String description, String failingUrl) {
                 showOffline();
+            }
+
+            /** Android closed the page's engine to save memory (screen off for a long time):
+             *  rebuild it instead of letting the whole app close, and carry on with the same radio. */
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != web) return true;
+                final boolean wasPlaying = radioOn;
+                try { root.removeView(web); web.destroy(); } catch (Exception e) {}
+                buildWeb();
+                web.loadUrl(wasPlaying ? appUrl + "#resume" : appUrl);
+                web.requestFocus();
+                return true;
             }
 
             /** Local bridge: https://ftv.local/?url=... is fetched here, on the TV, with its own internet (and VPN). */
@@ -125,10 +149,6 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (savedInstanceState != null) web.restoreState(savedInstanceState);
-        else web.loadUrl(appUrl);
-        web.requestFocus();
-        checkForUpdate();
     }
 
     /* ---------------- self-update: looks for a newer APK on GitHub and offers to install it ---------------- */
@@ -428,11 +448,14 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(MainActivity.this, RadioService.class).setAction("show")
                         .putExtra("title", title).putExtra("playing", "play".equals(st));
                 try {
+                    RadioService.wanted = !stop;
+                    RadioService running = RadioService.instance;
                     if (!stop) {
+                        if (running != null) { running.update(title, "play".equals(st)); return; }
                         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0)
                             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
                         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i); else startService(i);
-                    } else stopService(new Intent(MainActivity.this, RadioService.class));
+                    } else if (running != null) stopService(new Intent(MainActivity.this, RadioService.class));
                 } catch (Exception e) {}
             }});
         }
@@ -453,5 +476,5 @@ public class MainActivity extends Activity {
     @Override protected void onPause() { super.onPause(); if (!radioOn) web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); hideSystemBars(); checkForUpdate(); }
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
-    @Override protected void onDestroy() { try { stopService(new Intent(this, RadioService.class)); } catch (Exception e) {} if (web != null) web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (self == this) self = null; RadioService.wanted = false; try { stopService(new Intent(this, RadioService.class)); } catch (Exception e) {} if (web != null) web.destroy(); super.onDestroy(); }
 }

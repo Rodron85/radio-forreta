@@ -185,15 +185,15 @@ function addRecent(id){recent=[id,...recent.filter(x=>x!==id)].slice(0,30);sset(
 let queue=[];
 function stopStream(){if(hls){try{hls.destroy()}catch(e){}hls=null}au.removeAttribute('src');try{au.load()}catch(e){}}
 /* keep the stream alive: radio streams drop now and then (weak signal, server hiccups) */
-let tries=0,retryT=null,lastT=-1,stuck=0,okSince=0;
+let tries=0,retryT=null,retryAt=0,lastT=-1,stuck=0,okSince=0,tickT=-1,tickStuck=0;
 function connect(s,bust){stopStream();const url=bust&&!s.hls?s.url+(s.url.includes('?')?'&':'?')+'_r='+Date.now():s.url;
   if(s.hls&&window.Hls&&Hls.isSupported()){hls=new Hls({lowLatencyMode:false,manifestLoadingMaxRetry:6,levelLoadingMaxRetry:6,fragLoadingMaxRetry:6});hls.loadSource(url);hls.attachMedia(au);hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)dropped()})}
   else au.src=url;
-  lastT=-1;stuck=0;au.play().catch(()=>{})}
+  lastT=-1;stuck=0;tickT=-1;tickStuck=0;au.play().catch(()=>{})}
 function dropped(){if(!want||!cur)return;clearTimeout(retryT);
   if(tries>=6){tries=0;failed();return}
   const wait=[1500,3000,5000,10000,20000,30000][tries++];$('pInfo').textContent='Sinal perdido – a religar…';
-  retryT=setTimeout(()=>{if(want&&cur)connect(cur,true)},wait)}
+  retryAt=Date.now()+wait;retryT=setTimeout(()=>{retryAt=0;if(want&&cur)connect(cur,true)},wait)}
 setInterval(()=>{if(!want||!cur||au.paused)return;const t=au.currentTime;if(t===lastT){if(++stuck>=4)dropped()}else{stuck=0;lastT=t;if(okSince&&Date.now()-okSince>20000)tries=0}},3000);
 window.addEventListener('online',()=>{if(want&&cur){tries=0;connect(cur,true)}});
 function play(s,list){if(!s)return;queue=list&&list.length?list:all;cur=s;want=true;tries=0;clearTimeout(retryT);addRecent(s.id);sset('last',s);
@@ -217,13 +217,18 @@ $('pFav').onclick=()=>cur&&toggleFav(cur.id);
 if('mediaSession' in navigator){try{navigator.mediaSession.setActionHandler('play',toggle);navigator.mediaSession.setActionHandler('pause',toggle);
   navigator.mediaSession.setActionHandler('nexttrack',()=>step(1));navigator.mediaSession.setActionHandler('previoustrack',()=>step(-1))}catch(e){}}
 /* buttons on the lock screen / notification of the Android app */
-window.ftvMedia=cmd=>{if(cmd==='next')step(1);else if(cmd==='prev')step(-1);else if(cmd==='play'){if(au.paused)toggle()}else if(cmd==='pause'){if(!au.paused)toggle()}};
+function sleepNow(){clearTimeout(sleepT);want=false;clearTimeout(retryT);retryAt=0;au.pause();stopStream();sleepAt=0;updSleep();native('pause')}
+function tick(){if(sleepAt&&Date.now()>=sleepAt){sleepNow();return}if(!want||!cur)return;const now=Date.now();
+  if(retryAt){if(now>=retryAt+2000){retryAt=0;clearTimeout(retryT);connect(cur,true)}return}
+  if(au.paused){if(++tickStuck>=2){tickStuck=0;connect(cur,true)}return}
+  const t=au.currentTime;if(t===tickT){if(++tickStuck>=2){tickStuck=0;dropped()}}else{tickStuck=0;tickT=t}}
+window.ftvMedia=cmd=>{if(cmd==='tick'){tick();return}if(cmd==='next')step(1);else if(cmd==='prev')step(-1);else if(cmd==='play'){if(au.paused)toggle()}else if(cmd==='pause'){if(!au.paused)toggle()}};
 window.ftvBack=()=>{if($('q').classList.contains('on')){$('q').value='';$('q').classList.remove('on');render();return true}if(chip!=='all'){chip='all';sset('chip',chip);chipsHTML();render();return true}return false};
 
 /* ---------- sleep timer ---------- */
 const SLEEP=[0,15,30,60,90];
 $('pSleep').onclick=()=>{const cur0=sleepAt?Math.round((sleepAt-Date.now())/6e4):0;let i=SLEEP.findIndex(m=>m>cur0);if(i<0)i=0;const m=SLEEP[i];
-  clearTimeout(sleepT);sleepAt=m?Date.now()+m*6e4:0;if(m)sleepT=setTimeout(()=>{want=false;au.pause();sleepAt=0;updSleep()},m*6e4);updSleep()};
+  clearTimeout(sleepT);sleepAt=m?Date.now()+m*6e4:0;if(m)sleepT=setTimeout(sleepNow,m*6e4);updSleep()};
 function updSleep(){$('pSleep').textContent=sleepAt?`⏾ Desligar em ${Math.max(1,Math.round((sleepAt-Date.now())/6e4))} min`:'⏾ Desligar: não';$('pSleep').classList.toggle('on',!!sleepAt)}
 setInterval(()=>{if(sleepAt)updSleep()},30000);
 
@@ -234,7 +239,8 @@ if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.ser
 /* ---------- start ---------- */
 chipsHTML();
 const last=sget('last',null);if(last){cur=last;queue=[];$('pl').classList.add('on');$('pInfo').textContent='Toca ▶ para ouvir';updPlayer()}
-load(false).then(l=>{all=withExtra(l);if(cur){const f=all.find(s=>s.id===cur.id);if(f)cur=f}render();
+const resume=location.hash==='#resume';if(resume)try{history.replaceState(null,'',location.pathname)}catch(e){}
+load(false).then(l=>{all=withExtra(l);if(cur){const f=all.find(s=>s.id===cur.id);if(f)cur=f}render();if(resume&&cur)play(cur);
   if(Date.now()-(sget('list3',{t:0}).t)>DAY/2)load(true).then(n=>{all=withExtra(n);render()}).catch(()=>{})})
   .catch(()=>{$('main').innerHTML='<div class="empty">Não consegui carregar as rádios. Verifica a internet e volta a abrir.</div>'});
 }

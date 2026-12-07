@@ -214,7 +214,7 @@ au.addEventListener('error',()=>{if(!hls&&want&&au.getAttribute('src'))dropped()
 au.addEventListener('ended',()=>{if(want)dropped()});
 $('pPlay').onclick=toggle;$('pNext').onclick=()=>step(1);$('pPrev').onclick=()=>step(-1);
 $('pFav').onclick=()=>cur&&toggleFav(cur.id);
-if('mediaSession' in navigator){try{navigator.mediaSession.setActionHandler('play',toggle);navigator.mediaSession.setActionHandler('pause',toggle);
+if('mediaSession' in navigator){try{navigator.mediaSession.setActionHandler('play',()=>{if(au.paused)toggle()});navigator.mediaSession.setActionHandler('pause',()=>{if(!au.paused)toggle()});
   navigator.mediaSession.setActionHandler('nexttrack',()=>step(1));navigator.mediaSession.setActionHandler('previoustrack',()=>step(-1))}catch(e){}}
 /* buttons on the lock screen / notification of the Android app */
 function sleepNow(){clearTimeout(sleepT);want=false;clearTimeout(retryT);retryAt=0;au.pause();stopStream();sleepAt=0;updSleep();native('pause')}
@@ -222,6 +222,9 @@ function tick(){if(sleepAt&&Date.now()>=sleepAt){sleepNow();return}if(!want||!cu
   if(retryAt){if(now>=retryAt+2000){retryAt=0;clearTimeout(retryT);connect(cur,true)}return}
   if(au.paused){if(++tickStuck>=2){tickStuck=0;connect(cur,true)}return}
   const t=au.currentTime;if(t===tickT){if(++tickStuck>=2){tickStuck=0;dropped()}}else{tickStuck=0;tickT=t}}
+/* Campervanas (GPS) turns the radio down while it speaks, and back up after — the radio keeps playing */
+let volT=null;function fadeTo(v){clearInterval(volT);v=Math.max(0,Math.min(1,v));volT=setInterval(()=>{const d=v-au.volume;if(Math.abs(d)<.04){au.volume=v;clearInterval(volT);return}au.volume=Math.max(0,Math.min(1,au.volume+d*.35))},40)}
+window.addEventListener('message',e=>{const d=e.data;if(d&&typeof d.cvVolume==='number')fadeTo(d.cvVolume)});
 window.ftvMedia=cmd=>{if(cmd==='tick'){tick();return}if(cmd==='next')step(1);else if(cmd==='prev')step(-1);else if(cmd==='play'){if(au.paused)toggle()}else if(cmd==='pause'){if(!au.paused)toggle()}};
 window.ftvBack=()=>{if($('q').classList.contains('on')){$('q').value='';$('q').classList.remove('on');render();return true}if(chip!=='all'){chip='all';sset('chip',chip);chipsHTML();render();return true}return false};
 

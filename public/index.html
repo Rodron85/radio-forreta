@@ -69,6 +69,19 @@ h2{font-size:15px;color:var(--muted);font-weight:700;margin:16px 0 10px;letter-s
 .sm.on{color:#fff;background:#3a1a20}
 .more-btn{display:block;width:100%;margin:16px 0 6px;padding:14px;border-radius:14px;background:var(--card);font-weight:800;font-size:16px;border:2px dashed var(--red)}.hint{color:var(--muted);font-size:14px;text-align:center}
 @media(max-width:420px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.prow2 .sm{flex:1}}
+/* car screen (opened by Campervanas on Android Auto with ?car=1): short and wide, big targets, nothing to type */
+html.car header{padding:6px 12px 4px}
+html.car .tb,html.car #q,html.car h2{display:none}
+html.car .chips{padding:2px 0 4px}html.car .chip{font-size:17px;min-height:46px;padding:10px 18px}
+html.car main{padding:6px 12px 92px}
+html.car .grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+html.car .st{flex-direction:row;align-items:center;padding:8px;gap:12px;min-height:76px}
+html.car .art{width:60px;height:60px;flex:none;font-size:22px}
+html.car .st .nm{font-size:17px}html.car .fav{display:none}
+html.car .eq{left:12px;bottom:12px}
+html.car #pl{padding:6px 12px}html.car .prow2{display:none}
+html.car #pArt{width:48px;height:48px}
+html.car .more-btn{min-height:60px}
 @media(prefers-reduced-motion:reduce){.eq i,.spin{animation:none}.st{transition:none}}
 </style>
 </head>
@@ -99,6 +112,7 @@ h2{font-size:15px;color:var(--muted);font-weight:700;margin:16px 0 10px;letter-s
 <audio id="au" preload="none" playsinline></audio>
 
 <script>
+if (new URLSearchParams(location.search).get('car') === '1') document.documentElement.classList.add('car');
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
